@@ -5853,8 +5853,8 @@ ${makeVSBody(VS_AD_DECLS, VS_AD_BODY)}`;
     }
   }
 
-  H.layerSupported = () => (gl ? 1 : 0);
-  H.layerRender = (id, physW, physH, scale, f64, count) => {
+  H.layerSupported = () => (mainGl() ? 1 : 0);
+  H.layerRender = (id, physW, physH, scale, f64, count) => inWin(0, () => {
     if (!gl || id <= 0 || physW <= 0 || physH <= 0 || !(scale > 0) || count < 0) return 0;
     let L = layers.get(id);
     if (!L || L.w !== physW || L.h !== physH || L.isF16) {
@@ -5917,20 +5917,22 @@ ${makeVSBody(VS_AD_DECLS, VS_AD_BODY)}`;
     slotsInvalidateLayer(LAYER_TEX + id);
     cvOk = false;
     return 1;
-  };
+  }) || 0;
   H.layerDestroy = (id) => {
-    const L = layers.get(id);
-    if (!L) return;
-    layers.delete(id);
-    if (gl) {
-      if (L.fb) gl.deleteFramebuffer(L.fb);
-      if (L.tex) gl.deleteTexture(L.tex);
-    }
-    slotsForget(LAYER_TEX + id);
-    slotsInvalidateLayer(LAYER_TEX + id);
-    cvOk = false;
+    inWin(0, () => {
+      const L = layers.get(id);
+      if (!L) return;
+      layers.delete(id);
+      if (gl) {
+        if (L.fb) gl.deleteFramebuffer(L.fb);
+        if (L.tex) gl.deleteTexture(L.tex);
+      }
+      slotsForget(LAYER_TEX + id);
+      slotsInvalidateLayer(LAYER_TEX + id);
+      cvOk = false;
+    });
   };
-  H.layerReadRgba = (id, dst) => {
+  H.layerReadRgba = (id, dst) => inWin(0, () => {
     if (!gl || (id | 0) <= 0 || !dst || !dst.byteLength) return 0;
     const L = layers.get(id | 0);
     if (!L || !L.fb || L.w <= 0 || L.h <= 0) return 0;
@@ -5941,9 +5943,10 @@ ${makeVSBody(VS_AD_DECLS, VS_AD_BODY)}`;
     const prevReadFb = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
     const prevAlign = gl.getParameter(gl.PACK_ALIGNMENT);
     try {
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, L.fb);
-      gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
       while (gl.getError() !== gl.NO_ERROR) {}
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, L.fb);
+      if (gl.getError() !== gl.NO_ERROR) return 0;
+      gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
       if (L.isF16) {
         const tmp = new Float32Array(need);
         gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, tmp);
@@ -5970,7 +5973,7 @@ ${makeVSBody(VS_AD_DECLS, VS_AD_BODY)}`;
       gl.pixelStorei(gl.PACK_ALIGNMENT, prevAlign || 4);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prevReadFb);
     }
-  };
+  }) || 0;
 
   const CUSTOM_VS = `#version 300 es
 void main() {
@@ -6054,13 +6057,15 @@ void main() {
   };
 
   H.shaderDestroy = (id) => {
-    const sh = customShaders.get(id);
-    if (!sh) return;
-    customShaders.delete(id);
-    if (gl && sh.prog) gl.deleteProgram(sh.prog);
+    inWin(0, () => {
+      const sh = customShaders.get(id);
+      if (!sh) return;
+      customShaders.delete(id);
+      if (gl && sh.prog) gl.deleteProgram(sh.prog);
+    });
   };
 
-  H.shaderRun = (shaderId, targetLayerId, physW, physH, uniforms, nUniforms, texIds, nTex, flags) => {
+  H.shaderRun = (shaderId, targetLayerId, physW, physH, uniforms, nUniforms, texIds, nTex, flags) => inWin(0, () => {
     if (!gl || shaderId <= 0 || targetLayerId <= 0 || physW <= 0 || physH <= 0) return 0;
     const nt = Math.min(4, Math.max(0, nTex | 0));
     const targetTid = LAYER_TEX + targetLayerId;
@@ -6190,7 +6195,7 @@ void main() {
     slotsInvalidateLayer(LAYER_TEX + targetLayerId);
     cvOk = false;
     return 1;
-  };
+  }) || 0;
 
   let meshGlCtx = null;
   let meshProg = null, meshVao = null, meshVbo = null, meshIbo = null;
