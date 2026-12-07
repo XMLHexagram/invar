@@ -6801,7 +6801,9 @@ static int32_t gl_layer_render(int32_t id, int32_t pw, int32_t ph, double scale,
   }
   GLint prev_fb = 0;
   glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev_fb);
-  if (!L->fb || L->pw != pw || L->ph != ph || L->is_f16 != 0) {
+  int fresh = 0;
+  if (!L->fb || L->pw != pw || L->ph != ph) {
+    fresh = 1;
     if (L->fb) glDeleteFramebuffers(1, &L->fb);
     if (L->tex) glDeleteTextures(1, &L->tex);
     L->fb = L->tex = 0;
@@ -7286,6 +7288,14 @@ static int gl_mesh_ensure_prog(void) {
   return 1;
 }
 
+static int gl_mesh_f32_exact_int(float f, int32_t *out) {
+  if (!(f == f) || f < -16777216.0f || f > 16777216.0f) return 0;
+  int32_t v = (int32_t)f;
+  if ((float)v != f) return 0;
+  *out = v;
+  return 1;
+}
+
 static int32_t gl_mesh_draw_batch(int32_t target_layer_id, int32_t pw, int32_t ph, int32_t clear,
                                   const float *verts, int32_t n_verts,
                                   const int32_t *indices, int32_t n_indices,
@@ -7298,7 +7308,19 @@ static int32_t gl_mesh_draw_batch(int32_t target_layer_id, int32_t pw, int32_t p
   int32_t target_tid = MB_LAYER_TEX + target_layer_id;
   for (int32_t i = 0; i < n_cmds; i++) {
     const float *c = cmds + (size_t)i * 24;
-    if ((int32_t)c[3] == target_tid || (int32_t)c[4] == target_tid) return 0;
+    int32_t io = 0, ic = 0, bv = 0, t0 = 0, t1 = 0, bm = 0, sm = 0;
+    if (!gl_mesh_f32_exact_int(c[0], &io) || !gl_mesh_f32_exact_int(c[1], &ic) ||
+        !gl_mesh_f32_exact_int(c[2], &bv) || !gl_mesh_f32_exact_int(c[3], &t0) ||
+        !gl_mesh_f32_exact_int(c[4], &t1) || !gl_mesh_f32_exact_int(c[5], &bm) ||
+        !gl_mesh_f32_exact_int(c[6], &sm)) return 0;
+    if (t0 == target_tid || t1 == target_tid) return 0;
+    if (bm < 0 || bm > 6 || sm < 0 || sm > 2) return 0;
+    if (ic < 3 || io < 0 || ic > n_indices - io || bv < 0 || bv >= n_verts) return 0;
+    int32_t max_rel = n_verts - bv;
+    for (int32_t k = 0; k < ic; k++) {
+      int32_t idx = indices[io + k];
+      if (idx < 0 || idx >= max_rel) return 0;
+    }
   }
   if (!gl_mesh_ensure_prog()) return 0;
 
@@ -7306,6 +7328,7 @@ static int32_t gl_mesh_draw_batch(int32_t target_layer_id, int32_t pw, int32_t p
   for (int i = 0; i < gl_layers_n; i++) {
     if (gl_layers[i].id == target_layer_id) { L = &gl_layers[i]; break; }
   }
+  if (L && L->tex && L->is_f16 != 0) return 0;
   if (!L) {
     if (gl_layers_n == gl_layers_cap) {
       int ncap = gl_layers_cap ? gl_layers_cap * 2 : 16;
@@ -7324,7 +7347,9 @@ static int32_t gl_mesh_draw_batch(int32_t target_layer_id, int32_t pw, int32_t p
   glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev_fb);
   glGetIntegerv(GL_VIEWPORT, prev_vp);
 
-  if (!L->fb || L->pw != pw || L->ph != ph || L->is_f16 != 0) {
+  int fresh = 0;
+  if (!L->fb || L->pw != pw || L->ph != ph) {
+    fresh = 1;
     if (L->fb) glDeleteFramebuffers(1, &L->fb);
     if (L->tex) glDeleteTextures(1, &L->tex);
     L->fb = L->tex = 0; L->pw = L->ph = 0; L->is_f16 = 0;
@@ -7353,7 +7378,7 @@ static int32_t gl_mesh_draw_batch(int32_t target_layer_id, int32_t pw, int32_t p
   glDisable(GL_SCISSOR_TEST);
   glDisable(GL_CULL_FACE);
   glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-  if (clear) {
+  if (clear || fresh) {
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT);
   }
@@ -7414,8 +7439,14 @@ static int32_t gl_mesh_draw_batch(int32_t target_layer_id, int32_t pw, int32_t p
       if (gl_mesh_u_tint >= 0) glUniform4f(gl_mesh_u_tint, c[20], c[21], c[22], c[7]);
       if (gl_mesh_u_params >= 0) glUniform4f(gl_mesh_u_params, c[6], t0 > 0 ? 1.0f : 0.0f, 0.0f, 0.0f);
       if (gl_mesh_u_flip >= 0) glUniform2f(gl_mesh_u_flip, t0 > MB_LAYER_TEX ? 1.0f : 0.0f, t1 > MB_LAYER_TEX ? 1.0f : 0.0f);
-      GLuint tex0 = (t0 > 0 && image_tex(t0)) ? image_tex(t0) : stand_tex;
-      GLuint tex1 = (t1 > 0 && image_tex(t1)) ? image_tex(t1) : stand_tex;
+      GLuint t0_gl = 0;
+      if (t0 > MB_LAYER_TEX) t0_gl = mb_layer_gl_tex(t0 - MB_LAYER_TEX);
+      else if (t0 > 0) t0_gl = image_tex(t0);
+      GLuint t1_gl = 0;
+      if (t1 > MB_LAYER_TEX) t1_gl = mb_layer_gl_tex(t1 - MB_LAYER_TEX);
+      else if (t1 > 0) t1_gl = image_tex(t1);
+      GLuint tex0 = t0_gl ? t0_gl : stand_tex;
+      GLuint tex1 = t1_gl ? t1_gl : stand_tex;
       glActiveTexture(GL_TEXTURE0);
       glBindTexture(GL_TEXTURE_2D, tex0);
       glActiveTexture(GL_TEXTURE1);

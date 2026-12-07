@@ -8258,6 +8258,14 @@ static int apple_mesh_ensure_pipes(void) {
   return 1;
 }
 
+static int apple_mesh_f32_exact_int(float f, int32_t *out) {
+  if (!(f == f) || f < -16777216.0f || f > 16777216.0f) return 0;
+  int32_t v = (int32_t)f;
+  if ((float)v != f) return 0;
+  *out = v;
+  return 1;
+}
+
 int32_t mb_host_mesh_draw_batch(int32_t target_layer_id, int32_t phys_w, int32_t phys_h, int32_t clear,
                                 const float *verts, int32_t n_verts,
                                 const int32_t *indices, int32_t n_indices,
@@ -8270,7 +8278,19 @@ int32_t mb_host_mesh_draw_batch(int32_t target_layer_id, int32_t phys_w, int32_t
   int32_t target_tid = MB_LAYER_TEX + target_layer_id;
   for (int32_t i = 0; i < n_cmds; i++) {
     const float *c = cmds + (size_t)i * 24;
-    if ((int32_t)c[3] == target_tid || (int32_t)c[4] == target_tid) return 0;
+    int32_t io = 0, ic = 0, bv = 0, t0 = 0, t1 = 0, bm = 0, sm = 0;
+    if (!apple_mesh_f32_exact_int(c[0], &io) || !apple_mesh_f32_exact_int(c[1], &ic) ||
+        !apple_mesh_f32_exact_int(c[2], &bv) || !apple_mesh_f32_exact_int(c[3], &t0) ||
+        !apple_mesh_f32_exact_int(c[4], &t1) || !apple_mesh_f32_exact_int(c[5], &bm) ||
+        !apple_mesh_f32_exact_int(c[6], &sm)) return 0;
+    if (t0 == target_tid || t1 == target_tid) return 0;
+    if (bm < 0 || bm > 6 || sm < 0 || sm > 2) return 0;
+    if (ic < 3 || io < 0 || ic > n_indices - io || bv < 0 || bv >= n_verts) return 0;
+    int32_t max_rel = n_verts - bv;
+    for (int32_t k = 0; k < ic; k++) {
+      int32_t idx = indices[io + k];
+      if (idx < 0 || idx >= max_rel) return 0;
+    }
   }
   dispatch_group_wait(prepared, DISPATCH_TIME_FOREVER);
   if (!dev || !queue) return 0;
@@ -8280,7 +8300,10 @@ int32_t mb_host_mesh_draw_batch(int32_t target_layer_id, int32_t phys_w, int32_t
     if (!layer_texs) layer_texs = [NSMutableDictionary new];
     NSNumber *key = @(target_layer_id);
     id<MTLTexture> dst = layer_texs[key];
-    if (!dst || (int)dst.width != phys_w || (int)dst.height != phys_h || dst.pixelFormat != MTLPixelFormatBGRA8Unorm) {
+    if (dst && dst.pixelFormat != MTLPixelFormatBGRA8Unorm) return 0;
+    BOOL fresh = NO;
+    if (!dst || (int)dst.width != phys_w || (int)dst.height != phys_h) {
+      fresh = YES;
       MTLTextureDescriptor *td = [MTLTextureDescriptor
           texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
                                        width:(NSUInteger)phys_w
@@ -8307,7 +8330,7 @@ int32_t mb_host_mesh_draw_batch(int32_t target_layer_id, int32_t phys_w, int32_t
 
     MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
     rp.colorAttachments[0].texture = dst;
-    rp.colorAttachments[0].loadAction = clear ? MTLLoadActionClear : MTLLoadActionLoad;
+    rp.colorAttachments[0].loadAction = (clear || fresh) ? MTLLoadActionClear : MTLLoadActionLoad;
     rp.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 0.0);
     rp.colorAttachments[0].storeAction = MTLStoreActionStore;
 

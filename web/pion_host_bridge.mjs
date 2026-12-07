@@ -1460,13 +1460,25 @@ export function attachHostBridge(rt, perfHooks = {}) {
       const ni = nIndices | 0;
       const nc = nCmds | 0;
       if (nv < 0 || ni < 0 || nc < 0) return 0;
-      const verts = nv > 0 ? f32View(vertsPtr, nv * 4) : null;
-      const cmds = nc > 0 ? f32View(cmdsPtr, nc * 24) : null;
+      const mem = rt.getMemory();
+      if ((nv > 0 || ni > 0 || nc > 0) && !mem) return 0;
+      let verts = null;
+      if (nv > 0) {
+        const vp = Number(vertsPtr);
+        if (!vp || vp < 0 || (vp & 3) !== 0 || nv > Math.floor((mem.buffer.byteLength - vp) / 16)) return 0;
+        verts = new Float32Array(mem.buffer, vp, nv * 4);
+      }
       let indices = null;
       if (ni > 0) {
-        const ip = idxPtr >>> 0;
-        if (!ip || ip + ni * 4 > mem.buffer.byteLength) return 0;
-        indices = new Uint32Array(mem.buffer, ip, ni);
+        const ip = Number(idxPtr);
+        if (!ip || ip < 0 || (ip & 3) !== 0 || ni > Math.floor((mem.buffer.byteLength - ip) / 4)) return 0;
+        indices = new Int32Array(mem.buffer, ip, ni);
+      }
+      let cmds = null;
+      if (nc > 0) {
+        const cp = Number(cmdsPtr);
+        if (!cp || cp < 0 || (cp & 3) !== 0 || nc > Math.floor((mem.buffer.byteLength - cp) / 96)) return 0;
+        cmds = new Float32Array(mem.buffer, cp, nc * 24);
       }
       return H.meshDrawBatch(
         targetLayerId | 0, physW | 0, physH | 0, (clear | 0) !== 0,

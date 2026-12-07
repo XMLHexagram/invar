@@ -4284,7 +4284,7 @@ ${makeVSBody(VS_AD_DECLS, VS_AD_BODY)}`;
     gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb);
     // Do not call gl.invalidateFramebuffer on pooled blur FBOs.
     // Safari WebKit stalls about 1 ms per call, and postPass writes only a sub-rect.
-    if (clear) {
+    if (clear || fresh) {
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
     }
@@ -6192,10 +6192,12 @@ void main() {
     return 1;
   };
 
+  let meshGlCtx = null;
   let meshProg = null, meshVao = null, meshVbo = null, meshIbo = null;
   let meshLoc = null;
   function ensureMeshProg() {
-    if (meshProg && meshVao && meshVbo && meshIbo) return true;
+    if (meshGlCtx === gl && meshProg && meshVao && meshVbo && meshIbo) return true;
+    meshGlCtx = null; meshProg = null; meshVao = null; meshVbo = null; meshIbo = null; meshLoc = null;
     const vsSrc = `#version 300 es
 precision highp float;
 layout(location=0) in vec2 a_pos;
@@ -6277,21 +6279,48 @@ void main() {
     meshVao = gl.createVertexArray();
     meshVbo = gl.createBuffer();
     meshIbo = gl.createBuffer();
+    meshGlCtx = gl;
     return true;
+  }
+
+  function meshExactInt(v) {
+    if (!Number.isFinite(v) || v < -16777216 || v > 16777216) return null;
+    const i = v | 0;
+    return i === v ? i : null;
   }
 
   H.meshDrawBatch = (targetLayerId, physW, physH, clear, verts, nVerts, indices, nIndices, cmds, nCmds) => {
     if (!gl || targetLayerId <= 0 || physW <= 0 || physH <= 0) return 0;
     if (nVerts < 0 || nIndices < 0 || nCmds < 0) return 0;
-    if (nCmds > 0 && !cmds) return 0;
+    if (nVerts > 0 && (!verts || verts.length < nVerts * 4)) return 0;
+    if (nIndices > 0 && (!indices || indices.length < nIndices)) return 0;
+    if (nCmds > 0 && (!cmds || cmds.length < nCmds * 24)) return 0;
     const targetTid = LAYER_TEX + targetLayerId;
     for (let i = 0; i < nCmds; i++) {
       const b = i * 24;
-      if ((cmds[b + 3] | 0) === targetTid || (cmds[b + 4] | 0) === targetTid) return 0;
+      const io = meshExactInt(cmds[b]);
+      const ic = meshExactInt(cmds[b + 1]);
+      const bv = meshExactInt(cmds[b + 2]);
+      const t0 = meshExactInt(cmds[b + 3]);
+      const t1 = meshExactInt(cmds[b + 4]);
+      const bm = meshExactInt(cmds[b + 5]);
+      const sm = meshExactInt(cmds[b + 6]);
+      if (io === null || ic === null || bv === null || t0 === null || t1 === null || bm === null || sm === null) return 0;
+      if (t0 === targetTid || t1 === targetTid) return 0;
+      if (bm < 0 || bm > 6 || sm < 0 || sm > 2) return 0;
+      if (ic < 3 || io < 0 || ic > nIndices - io || bv < 0 || bv >= nVerts) return 0;
+      const maxRel = nVerts - bv;
+      for (let k = 0; k < ic; k++) {
+        const idx = indices[io + k];
+        if (idx < 0 || idx >= maxRel) return 0;
+      }
     }
     if (!ensureMeshProg()) return 0;
     let L = layers.get(targetLayerId);
-    if (!L || L.w !== physW || L.h !== physH || L.isF16) {
+    if (L && L.isF16) return 0;
+    let fresh = false;
+    if (!L || L.w !== physW || L.h !== physH) {
+      fresh = true;
       if (L) {
         if (L.fb) gl.deleteFramebuffer(L.fb);
         if (L.tex) gl.deleteTexture(L.tex);
@@ -6320,7 +6349,7 @@ void main() {
     gl.disable(gl.SCISSOR_TEST);
     gl.disable(gl.CULL_FACE);
     gl.colorMask(true, true, true, true);
-    if (clear) {
+    if (clear || fresh) {
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
     }

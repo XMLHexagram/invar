@@ -1030,7 +1030,7 @@ pub fn install() -> Unit {
     cmds : FixedArray[Float],
     n_cmds : Int,
   ) -> Bool {
-    if n_verts < 0 || n_verts * 4 > verts.length() || n_indices < 0 || n_indices > indices.length() || n_cmds < 0 || n_cmds * 24 > cmds.length() {
+    if n_verts < 0 || n_verts > verts.length() / 4 || n_indices < 0 || n_indices > indices.length() || n_cmds < 0 || n_cmds > cmds.length() / 24 {
       return false
     }
     let vp = if n_verts == 0 { ptr_null() } else { array_data_ptr(verts) }
