@@ -6046,7 +6046,7 @@ void main() {
     return true;
   }
 
-  H.shaderCreate = (id, glsl) => {
+  H.shaderCreate = (id, glsl) => inWin(0, () => {
     if (!gl || id <= 0 || !glsl) return 0;
     const sh = { id, src: glsl, prog: null, uRes: null, uData: null, uFlip: null, uTex: [] };
     if (!buildCustomShader(sh)) return 0;
@@ -6054,7 +6054,7 @@ void main() {
     if (prev && prev.prog) gl.deleteProgram(prev.prog);
     customShaders.set(id, sh);
     return 1;
-  };
+  }) || 0;
 
   H.shaderDestroy = (id) => {
     inWin(0, () => {
