@@ -1453,6 +1453,26 @@ export function attachHostBridge(rt, perfHooks = {}) {
       }
       return H.shaderRun(shaderId | 0, targetLayerId | 0, physW | 0, physH | 0, u, nu, tids, nt, flags | 0) ? 1 : 0;
     },
+    mb_web_mesh_draw_batch(targetLayerId, physW, physH, clear, vertsPtr, nVerts, idxPtr, nIndices, cmdsPtr, nCmds) {
+      const H = host();
+      if (!H || !H.meshDrawBatch) return 0;
+      const nv = nVerts | 0;
+      const ni = nIndices | 0;
+      const nc = nCmds | 0;
+      if (nv < 0 || ni < 0 || nc < 0) return 0;
+      const verts = nv > 0 ? f32View(vertsPtr, nv * 4) : null;
+      const cmds = nc > 0 ? f32View(cmdsPtr, nc * 24) : null;
+      let indices = null;
+      if (ni > 0) {
+        const ip = idxPtr >>> 0;
+        if (!ip || ip + ni * 4 > mem.buffer.byteLength) return 0;
+        indices = new Uint32Array(mem.buffer, ip, ni);
+      }
+      return H.meshDrawBatch(
+        targetLayerId | 0, physW | 0, physH | 0, (clear | 0) !== 0,
+        verts, nv, indices, ni, cmds, nc,
+      ) ? 1 : 0;
+    },
     mb_web_mic_start(bands) {
       const H = host();
       return H && H.micStart ? (H.micStart(bands | 0) ? 1 : 0) : 0;
