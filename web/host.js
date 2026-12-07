@@ -4284,7 +4284,7 @@ ${makeVSBody(VS_AD_DECLS, VS_AD_BODY)}`;
     gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb);
     // Do not call gl.invalidateFramebuffer on pooled blur FBOs.
     // Safari WebKit stalls about 1 ms per call, and postPass writes only a sub-rect.
-    if (clear || fresh) {
+    if (clear) {
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
     }
@@ -6289,7 +6289,7 @@ void main() {
     return i === v ? i : null;
   }
 
-  H.meshDrawBatch = (targetLayerId, physW, physH, clear, verts, nVerts, indices, nIndices, cmds, nCmds) => {
+  H.meshDrawBatch = (targetLayerId, physW, physH, clear, verts, nVerts, indices, nIndices, cmds, nCmds) => inWin(0, () => {
     if (!gl || targetLayerId <= 0 || physW <= 0 || physH <= 0) return 0;
     if (nVerts < 0 || nIndices < 0 || nCmds < 0) return 0;
     if (nVerts > 0 && (!verts || verts.length < nVerts * 4)) return 0;
@@ -6437,7 +6437,7 @@ void main() {
     slotsInvalidateLayer(LAYER_TEX + targetLayerId);
     cvOk = false;
     return 1;
-  };
+  }) || 0;
 
   // ---- Live microphone amplitude & multi-band capture (getUserMedia + Web Audio AnalyserNode + 512-pt FFT) ----
   const MIC_WIN = 512;

@@ -9064,9 +9064,7 @@ extern "C" int32_t mb_host_layer_render(int32_t id, int32_t pw, int32_t ph, doub
   }
   ID3D11ShaderResourceView *none[4] = {NULL, NULL, NULL, NULL};
   ctx->PSSetShaderResources(0, 4, none);
-  int fresh = 0;
-  if (!L->t || L->pw != pw || L->ph != ph) {
-    fresh = 1;
+  if (!L->t || L->pw != pw || L->ph != ph || L->is_f16 != 0) {
     if (L->srv) L->srv->Release();
     if (L->rt) L->rt->Release();
     if (L->t) L->t->Release();

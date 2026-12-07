@@ -6801,9 +6801,7 @@ static int32_t gl_layer_render(int32_t id, int32_t pw, int32_t ph, double scale,
   }
   GLint prev_fb = 0;
   glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev_fb);
-  int fresh = 0;
-  if (!L->fb || L->pw != pw || L->ph != ph) {
-    fresh = 1;
+  if (!L->fb || L->pw != pw || L->ph != ph || L->is_f16 != 0) {
     if (L->fb) glDeleteFramebuffers(1, &L->fb);
     if (L->tex) glDeleteTextures(1, &L->tex);
     L->fb = L->tex = 0;
