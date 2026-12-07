@@ -754,3 +754,33 @@ test "shader_v19_portable_translator_hlsl_parity" {
     Err(es) => sh_check(false, "V19 pass 2 failed lint_portable: " + es.join("; "))
   }
 }
+
+test "shader_target_draw_mesh_batch_bumps_rev_and_forwards" {
+  let prev = hostapi::host_ext()
+  let calls = [0]
+  hostapi::set_mesh_hook(fn(
+    _lid : Int,
+    _pw : Int,
+    _ph : Int,
+    _clear : Bool,
+    _v : FixedArray[Float],
+    _nv : Int,
+    _i : FixedArray[Int],
+    _ni : Int,
+    _c : FixedArray[Float],
+    _nc : Int,
+  ) -> Bool {
+    calls[0] = calls[0] + 1
+    true
+  })
+  let tgt = ShaderTarget::new(64, 64)
+  let verts = FixedArray::make(4 * 4, Float::from_double(0.0))
+  let idx = FixedArray::make(6, 0)
+  let cmds = FixedArray::make(24, Float::from_double(0.0))
+  sh_check(tgt.rev() == 0, "initial rev 0")
+  sh_check(tgt.draw_mesh_batch(true, verts, 4, idx, 6, cmds, 1), "draw_mesh_batch forwards")
+  sh_check(calls[0] == 1 && tgt.rev() == 1, "rev bumped on success")
+  tgt.destroy()
+  sh_check(!tgt.draw_mesh_batch(true, verts, 4, idx, 6, cmds, 1), "destroyed target returns false")
+  hostapi::set_host_ext(prev)
+}
